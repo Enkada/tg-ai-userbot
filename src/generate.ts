@@ -28,13 +28,13 @@ import {
   withSearches,
   type SearchEntry,
 } from './memory.js';
-import { SELFIE_FORMAT_CUE, gapHeadsUpClause, replyFormatCue, rerollAngleCue, scheduleClause } from './prompts/index.js';
+import { SEARCH_FIRST_CUE, SELFIE_FORMAT_CUE, gapHeadsUpClause, replyFormatCue, rerollAngleCue, scheduleClause } from './prompts/index.js';
 import { dayPeriod } from './prompts/render.js';
 import { scheduleNow } from './schedule.js';
 import { isSearchConfigured, webSearch } from './search.js';
 import { isSelfieAvailable } from './selfie.js';
 import { avoidListClause } from './tics.js';
-import { parseToolCall } from './tools.js';
+import { locateToolCall } from './toolSyntax.js';
 import type { ReplyStreamer } from './send.js';
 
 const log = createLogger('generate');
@@ -80,9 +80,16 @@ export async function generateReply(
   let result = await run();
   if (!isSearchConfigured()) return result;
 
+  // One retry for a malformed tool-only pass. No prose or side effects to repeat.
+  let span = locateToolCall(result.content);
+  if (span?.start === 0 && !span.call) {
+    result = await run();
+    span = locateToolCall(result.content);
+  }
+
   const max = config.tavily.maxSearchesPerTurn;
   for (let searchCount = 0; searchCount < max; searchCount++) {
-    const call = parseToolCall(result.content);
+    const call = span?.call;
     if (!call || call.name !== 'web_search') break;
     const query = String(call.arguments.query ?? '').trim();
     if (!query) break;
@@ -97,6 +104,7 @@ export async function generateReply(
     }
     strategy.recordSearch(searchCount, query, summary);
     result = await run();
+    span = locateToolCall(result.content);
   }
   return result;
 }
@@ -119,15 +127,12 @@ export function avoidListFor(chatId: number): string {
 export function withReplyCue(
   history: ChatMessage[],
   userName: string,
-  opts: { now?: Date; angle?: string; gapMs?: number | null; avoid?: string } = {},
+  opts: { now?: Date; angle?: string; gapMs?: number | null; avoid?: string; searchFirst?: boolean } = {},
 ): ChatMessage[] {
   const last = history[history.length - 1];
   if (!last || last.role !== 'user') return history;
   const now = opts.now ?? new Date();
-  // Order inside the bracket is load-bearing (see replyFormatCue): length rule → anti-echo →
-  // clock → gap heads-up → schedule → tic avoid-list → reroll angle → selfie sentence, which
-  // stays last. Each
-  // part is spliced before the closing `]` in turn. Gap and schedule sit with the clock —
+  // Each clause is spliced before the closing `]`. Gap and schedule sit with the clock —
   // they're the rest of the "when/where are we" picture, and that adjacency is the order the
   // wordings were tested in (see prompts/index.ts:scheduleClause).
   let cue = replyFormatCue(userName, now, dayPeriod(now.getHours()));
@@ -139,7 +144,21 @@ export function withReplyCue(
   // The selfie sentence joins the cue only while the tool is actually offered — otherwise
   // it would instruct the model to call a tool that isn't in its list.
   if (isSelfieAvailable()) cue = `${cue.slice(0, -1)}${SELFIE_FORMAT_CUE}]`;
+  if (opts.searchFirst) cue = `${cue.slice(0, -1)}${SEARCH_FIRST_CUE}]`;
   return [...history.slice(0, -1), { role: 'user', content: `${last.content}\n${cue}` }];
+}
+
+// A hint to the model, never a direct dispatch. Avoid local lookups, quoted records and
+// follow-up passes. Ambiguous requests still go through the normal tool decision.
+export function explicitWebLookup(text: string): boolean {
+  const request = text.trim();
+  if (/\[you already searched|^\[|^>|\b(?:don't|do not|never|no need to|without)\b/i.test(request)) return false;
+  if (/\b(?:my|our|your|the) (?:files?|messages?|chat|history|memory|documents?|code|emails?|inbox|contacts?)\b/i.test(request)) return false;
+  const command = request.replace(/^(?:please|can you|could you)\s+/i, '');
+  return /^search(?:[,:]|\s+(?:the web|online|for|google)\b)/i.test(command)
+    || /^look (?:it|this|that) up\b/i.test(command)
+    || /^check,\s+there's a new\b.*\b(?:release|model|checkpoint|update)\b/i.test(command)
+    || /\b(?:you can search|might as well search|use your search tool)\b/i.test(request);
 }
 
 /**
@@ -153,10 +172,22 @@ export function persistedSearchStrategy(
   userRowId: number,
   userName: string,
 ): ToolLoopStrategy {
+  let searched = false;
   return {
-    buildHistory: () =>
-      withReplyCue(getWindow(chatId), userName, { gapMs: conversationGapMs(chatId), avoid: avoidListFor(chatId) }),
-    recordSearch: (idx, query, summary) => saveSearch(userRowId, idx, query, summary),
+    buildHistory: () => {
+      const history = getWindow(chatId);
+      const last = history.at(-1);
+      return withReplyCue(history, userName, {
+        gapMs: conversationGapMs(chatId),
+        avoid: avoidListFor(chatId),
+        searchFirst: !searched && isSearchConfigured() && config.tavily.maxSearchesPerTurn > 0 &&
+          last?.role === 'user' && explicitWebLookup(last.content),
+      });
+    },
+    recordSearch: (idx, query, summary) => {
+      saveSearch(userRowId, idx, query, summary);
+      searched = true;
+    },
   };
 }
 

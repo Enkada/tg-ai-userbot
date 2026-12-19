@@ -43,13 +43,7 @@ function buildProviderRouting(): Record<string, unknown> | undefined {
 
 const PROVIDER_ROUTING = buildProviderRouting();
 
-/**
- * Extra request body for every OpenRouter call:
- * - `reasoning.enabled: false` — OpenRouter has no llama `enable_thinking` kwarg; this is
- *   its unified way to turn off chain-of-thought, keeping replies in the standard `content`
- *   field and not burning `max_tokens` on hidden reasoning.
- * - `provider` — upstream routing preference (omitted when none is configured).
- */
+// Keep reasoning off for captions, diary and selfie helper calls, even when chat opts in.
 const EXTRA_BODY: Record<string, unknown> = {
   reasoning: { enabled: false },
   ...(PROVIDER_ROUTING ? { provider: PROVIDER_ROUTING } : {}),
@@ -162,7 +156,7 @@ export const openRouter: LlmProvider = {
 
   isConfigured: () => Boolean(cfg.apiKey),
 
-  async chat(systemPrompt, history, onToken, signal) {
+  async chat(systemPrompt, history, onToken, signal, purpose = 'reply') {
     return openaiChatCompletionStream({
       url: CHAT_URL,
       headers: authHeaders(),
@@ -175,7 +169,10 @@ export const openRouter: LlmProvider = {
       frequencyPenalty: gen.frequencyPenalty,
       maxTokens: gen.maxTokens,
       timeoutMs: gen.timeoutMs,
-      extraBody: EXTRA_BODY,
+      extraBody: {
+        ...EXTRA_BODY,
+        reasoning: { enabled: purpose === 'reply' && cfg.chatReasoning },
+      },
       label: 'OpenRouter',
       onToken,
       dispatcher,
@@ -342,21 +339,13 @@ export async function booruPass(systemPrompt: string, prose: string, signal?: Ab
   return content;
 }
 
-/**
- * One-shot diary-entry call, used by the diary scheduler (diary.ts). Runs on the *chat*
- * model — the entry must be written in the same voice as the chat, so unlike
- * {@link summarize}/{@link factsPass} it keeps the chat slug, the chat-tuned
- * {@link PROVIDER_ROUTING} and the chat sampling temperature. It differs from
- * {@link openRouter.chat} only in its token cap ({@link config.diary.maxTokens} — a
- * multi-paragraph entry outgrows the chat reply cap) and in being a plain one-shot
- * (no streaming sink, no tool loop). Throws if OpenRouter isn't configured or the call fails.
- */
+// The diary follows chat routing and sampling. Pin its model independently during chat upgrades.
 export async function diaryEntry(systemPrompt: string, cue: string): Promise<string> {
   if (!cfg.apiKey) throw new Error('Diary requires OpenRouter (OPENROUTER_API_KEY is missing)');
   const { content } = await openaiChatCompletionStream({
     url: CHAT_URL,
     headers: authHeaders(),
-    model: cfg.model,
+    model: config.diary.model ?? cfg.model,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: cue },

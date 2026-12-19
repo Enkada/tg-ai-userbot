@@ -4,6 +4,7 @@
  * app already imports, delegating each call to the active provider. Callers keep
  * importing from `./llm.js` and need no changes.
  */
+import { config } from './config.js';
 import { createLogger } from './logger.js';
 import { llamaCpp } from './providers/llamacpp.js';
 import { captionImage, isCaptionConfigured, openRouter } from './providers/openrouter.js';
@@ -35,6 +36,10 @@ export async function initProvider(): Promise<LlmProvider> {
     log.warn('Local LLM offline and OpenRouter not configured — no LLM available.');
   }
   log.info(`Active LLM provider: ${active.label}`);
+  if (active.id === 'openrouter') {
+    const { model, chatReasoning } = config.llm.openrouter;
+    log.info(`OpenRouter chat: ${model} reasoning=${chatReasoning} max_tokens=${config.llm.maxTokens} compact=${config.llm.compactReplies}`);
+  }
   return active;
 }
 
@@ -48,16 +53,21 @@ export const chat = (
   history: ChatMessage[],
   onToken?: TokenSink,
   signal?: AbortSignal,
-): Promise<ChatResult> => active.chat(systemPrompt, history, onToken, signal);
+  purpose: 'reply' | 'selfie' = 'reply',
+): Promise<ChatResult> => active.chat(systemPrompt, history, onToken, signal, purpose);
 
 /**
- * Captions one image. Prefers the active provider's own model when it has vision — free local
+ * Captions one image. OpenRouter can pin a dedicated captioner across model upgrades.
+ * Otherwise prefers the active provider's own model when it has vision — free local
  * `--mmproj` vision, or an OpenRouter chat model that accepts images — so the common case stays
  * on the active backend. When the active model is text-only, falls back to the dedicated
  * OpenRouter caption model ({@link config.llm.captionModel}). Assumes {@link canCaptionImages}
  * held when the caller decided to handle the photo.
  */
 export async function describeImage(base64: string, mime?: string): Promise<string> {
+  if (active.id === 'openrouter' && config.llm.openrouter.preferCaptionModel && isCaptionConfigured()) {
+    return captionImage(base64, mime);
+  }
   if (await getVisionSupport()) return active.describeImage(base64, mime);
   return captionImage(base64, mime);
 }
@@ -78,7 +88,7 @@ export async function getVisionSupport(): Promise<boolean> {
  * message flow so a photo is only accepted when {@link describeImage} can actually caption it.
  */
 export async function canCaptionImages(): Promise<boolean> {
-  return (await getVisionSupport()) || isCaptionConfigured();
+  return isCaptionConfigured() || (await getVisionSupport());
 }
 
 export interface LlmStatus extends ProviderStatus {}

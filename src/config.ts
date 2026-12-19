@@ -142,6 +142,7 @@ export const config = {
     // ---- Shared generation params (apply to whichever provider is active) ----
     temperature: numberEnv('LLM_TEMPERATURE', 0.7),
     maxTokens: numberEnv('LLM_MAX_TOKENS', 512),
+    compactReplies: boolEnv('COMPACT_REPLIES', false),
     /**
      * Optional sampling knobs for the CHAT path only (captions and summaries keep their
      * own low-temperature settings). Each is sent verbatim as its OpenAI-style field when
@@ -160,7 +161,7 @@ export const config = {
     /**
      * Optional dedicated OpenRouter vision slug used to caption photos when the *active* chat
      * model can't see images (e.g. a text-only local model). When the active model has vision,
-     * it captions with its own model and this is unused; only the fallback path reads it. Unset
+     * it normally captions with its own model unless OpenRouter prefers this slug. Unset
      * ⇒ no fallback, so a photo is dropped whenever the active model lacks vision. Routed through
      * OpenRouter like {@link config.summary.model}, so it also requires OPENROUTER_API_KEY.
      */
@@ -182,6 +183,8 @@ export const config = {
       baseUrl: (process.env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
       /** Model slug, e.g. google/gemma-4-26b-a4b-it:free. */
       model: process.env.OPENROUTER_MODEL ?? 'google/gemma-4-26b-a4b-it:free',
+      chatReasoning: boolEnv('OPENROUTER_CHAT_REASONING', false),
+      preferCaptionModel: boolEnv('OPENROUTER_PREFER_CAPTION_MODEL', false),
       /** Sent as X-Title for OpenRouter's app-ranking leaderboard (optional). */
       appName: process.env.OPENROUTER_APP_NAME ?? 'tg-ai-userbot',
       /** Sent as HTTP-Referer for app ranking (optional). */
@@ -419,6 +422,7 @@ export const config = {
      * active chat provider.
      */
     enabled: boolEnv('DIARY_ENABLED', false),
+    model: process.env.DIARY_MODEL?.trim() || undefined,
     /**
      * Marked Telegram id of the private channel entries are posted to (e.g. -100123…).
      * Unset ⇒ the scheduler never starts; `/diary` lists candidate channels (channels

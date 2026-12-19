@@ -180,6 +180,11 @@ export function replyFormatCue(userName: string, now: Date, period: string): str
   const weekday = now.toLocaleDateString('en-US', { weekday: 'long' });
   const date = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  // V4.1 Flash replay (30 turns): median 33 → 26 words on 1017 and 37.5 → 29 on 1214.
+  // Keep the clock and all dynamic clauses. Other deployments retain the original cue below.
+  if (config.llm.compactReplies) {
+    return `[System note: Text back in one or two casual sentences unless he asks for detail. Give your own reaction first. Use a memory only if it adds something here. A good line can stand on its own. Ask a question only if you're curious about the answer. When he's sweet or vulnerable, let him feel you're glad he's here. Time apart is normal. Now: ${weekday}, ${date}, ${time} (${period}).]`;
+  }
   return (
 `[System note: you text in short bursts - answer in 1-3 casual sentences, single paragraph. If there is genuinely a lot to respond to, up to 5, never a wall of text. Longer only when explicitly requested. Start with your own reaction to what ${userName} just said - your take, your pushback, your question, something of yours. Never open by agreeing with ${userName} or by saying ${userName}'s own point back in different words. Now: ${weekday}, ${date}, ${time} (${period}).]`
   );
@@ -262,6 +267,9 @@ export function gapHeadsUpClause(userName: string, gapMs: number): string {
  */
 export const SELFIE_FORMAT_CUE =
 ` Bracketed [...] lines in the chat are system records - never write one yourself; to send a picture, output the send_selfie tool call.`;
+
+// Only on an explicit first-pass lookup in the reactive search loop.
+export const SEARCH_FIRST_CUE = ' First step for this request: call web_search. Output just the tool call.';
 
 /**
  * One rolled stance, spliced into {@link replyFormatCue} on `/reroll` only (after the clock,

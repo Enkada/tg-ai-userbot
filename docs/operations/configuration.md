@@ -32,15 +32,17 @@ their keys are set. Variables marked † are read by `config.ts` but missing fro
 | Var | Default | What it does |
 |:--|:--|:--|
 | `LLM_TEMPERATURE` | `0.7` | Chat temperature (also used by the diary) |
-| `LLM_MAX_TOKENS` | `512` | Chat reply cap |
+| `LLM_MAX_TOKENS` | `512` | Chat reply cap including hidden reasoning tokens |
+| `COMPACT_REPLIES` | `false` | Use the shorter V4.1 Flash cue for reactive replies and rerolls |
 | `LLM_TOP_P`, `LLM_MIN_P`, `LLM_PRESENCE_PENALTY`, `LLM_FREQUENCY_PENALTY` | unset | Chat-path sampling knobs. **Unset means the field isn't sent** and the serving provider's default applies. `.env.example` lists suggested values for the current model |
 | `LLM_TIMEOUT_MS` † | `120000` | Cap on one chat or caption request (generation plus streaming) |
 | `CAPTION_MODEL` | unset | OpenRouter vision slug for captioning photos when the active model is text-only. Unset, with a text-only model, means photos are ignored |
 | `LLM_CAPTION_TEMPERATURE` | `0.3` | Caption pass temperature |
 | `LLM_CAPTION_MAX_TOKENS` | `150` | Caption length cap |
 
-Reasoning is always disabled in code: `enable_thinking: false` for llama.cpp, and
-`reasoning: { enabled: false }` on every OpenRouter call. There's no variable for it.
+Only OpenRouter chat replies can opt into reasoning. Budget for hidden tokens as well as visible
+text. The V4.1 Flash replay used 1,024 tokens after a 512-token call truncated a lookup.
+Captions, diary entries, selfie helpers, memory passes and llama.cpp keep reasoning off.
 
 ## LLM: local llama.cpp (preferred when reachable at startup)
 
@@ -54,7 +56,9 @@ Reasoning is always disabled in code: `enable_thinking: false` for llama.cpp, an
 | Var | Default | What it does |
 |:--|:--|:--|
 | `OPENROUTER_API_KEY` | unset | Enables OpenRouter. Also required by summaries, facts, diary, selfies and `CAPTION_MODEL` |
-| `OPENROUTER_MODEL` | `google/gemma-4-26b-a4b-it:free` | Chat model slug (also the diary model) |
+| `OPENROUTER_MODEL` | `google/gemma-4-26b-a4b-it:free` | Chat model slug |
+| `OPENROUTER_CHAT_REASONING` | `false` | Enable reasoning on conversational replies, including proactive turns and rerolls |
+| `OPENROUTER_PREFER_CAPTION_MODEL` | `false` | Use the configured captioner even if the active OpenRouter model accepts images |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API root |
 | `OPENROUTER_APP_NAME` | `tg-ai-userbot` | Sent as `X-Title` |
 | `OPENROUTER_APP_URL` | unset | Sent as `HTTP-Referer` |
@@ -137,6 +141,7 @@ routing.
 
 | Var | Default | What it does |
 |:--|:--|:--|
+| `DIARY_MODEL` | chat model | Optional OpenRouter model override for diary posts |
 | `DIARY_ENABLED` | `false` | Master switch (also needs `DIARY_CHANNEL_ID`, `OPENROUTER_API_KEY` and a whitelist) |
 | `DIARY_CHANNEL_ID` | unset | Marked channel id (`-100…`) the account can post to. `/diary` lists candidates |
 | `DIARY_WINDOW_START` / `_END` | `7` / `23` | Posting window (local hours) |

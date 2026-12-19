@@ -435,7 +435,7 @@ async function cueLine(
   signal?: AbortSignal,
 ): Promise<string> {
   try {
-    const result = await chat(systemPrompt, [...getWindow(chatId), { role: 'user', content: cue }], undefined, signal);
+    const result = await chat(systemPrompt, [...getWindow(chatId), { role: 'user', content: cue }], undefined, signal, 'selfie');
     return cleanLine(stripToolCalls(result.content)) || fallback;
   } catch (err) {
     log.warn('Cue line generation failed, using fallback:', err);
@@ -586,7 +586,7 @@ export async function maybeRepairPromise(opts: Omit<SelfieFlowOpts, 'prose'>): P
     'nothing visual, or only vaguely for later, output exactly: no]';
   let out: string;
   try {
-    out = (await chat(systemPrompt, [...getWindow(chatId), { role: 'user', content: cue }], undefined, signal))
+    out = (await chat(systemPrompt, [...getWindow(chatId), { role: 'user', content: cue }], undefined, signal, 'selfie'))
       .content;
   } catch (err) {
     log.warn('Promise gate call failed (skipping):', err);

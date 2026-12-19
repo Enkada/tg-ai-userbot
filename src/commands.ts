@@ -222,9 +222,9 @@ register({
     } else if (!config.llm.openrouter.apiKey) {
       captionLine = `• Image caption fallback: \`${captionModel}\` · ⚠️ needs OPENROUTER_API_KEY`;
     } else {
-      // Only engaged while the active model can't see images; otherwise it captions itself.
       const active = providers.find((p) => p.active);
-      const state = active && !active.vision ? 'active ✅' : 'idle (active model has vision)';
+      const preferred = active?.id === 'openrouter' && config.llm.openrouter.preferCaptionModel;
+      const state = preferred || (active && !active.vision) ? 'active ✅' : 'idle (active model has vision)';
       captionLine = `• Image caption fallback: \`${captionModel}\` · ${state}`;
     }
 

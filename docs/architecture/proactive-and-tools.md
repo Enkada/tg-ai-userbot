@@ -95,7 +95,9 @@ line:
   closing tag is ignored: the model often mangles it (`</tool_calls>`, `</tool_code>`,
   `</tool_called`…), and everything after the JSON object is dropped.
 - `stripToolCalls` / `finalizeReply` cut everything from the opener on, valid call or garbled,
-  so a raw tag never reaches the chat or the DB. A garbled call is logged and treated as no call.
+  so a raw tag never reaches the chat or the DB. DeepSeek native DSML is hidden too. Only a
+  single complete native web search with a JSON arguments envelope is accepted.
+  The search loop retries a malformed tool-only first response once before falling back.
 - The streamer suppresses tool-call passes and truncates prose at a mid-stream opener, so what's
   stored matches what was streamed. The window builder also cuts calls out of older stored rows.
 - With no tools available, the tools block renders empty and the loop is a single call.
@@ -109,6 +111,9 @@ line:
 on its own when present. Otherwise the top `TAVILY_MAX_SOURCES` snippets are used, clipped to
 280 chars each with a host label. A failed search feeds back "search failed — no results
 available right now."
+
+An explicit lookup request can add a search hint on the first reactive pass. The model still
+has to emit a tool call. Follow-up passes and rerolls omit that hint.
 
 Reactive searches are stored in `searches` against the user's message and rendered after it as
 `[you already searched the web for "…" - results: …]`. The "already" wording is what stops the
@@ -174,7 +179,8 @@ model from imitating photo records once a photo turn is in the window.
 
 ## Photo captioning
 
-When a photo arrives, `canCaptionImages()` passes if either:
+With `OPENROUTER_PREFER_CAPTION_MODEL=true`, an active OpenRouter backend uses a configured
+dedicated captioner first. Otherwise `canCaptionImages()` accepts either route.
 
 - the active chat model has vision (llama.cpp with `--mmproj`, or an OpenRouter model with image
   input), in which case it captions with its own model; or

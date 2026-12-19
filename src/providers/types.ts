@@ -80,6 +80,7 @@ export interface LlmProvider {
     history: ChatMessage[],
     onToken?: TokenSink,
     signal?: AbortSignal,
+    purpose?: 'reply' | 'selfie',
   ): Promise<ChatResult>;
   /** One vision pass over an image, returning a concise one-line caption. */
   describeImage(base64: string, mime?: string): Promise<string>;

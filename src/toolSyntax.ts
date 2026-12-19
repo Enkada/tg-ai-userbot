@@ -12,10 +12,14 @@
  * checked, it's $0.15").
  */
 
-/** Opening tags accepted as a call. Only `<tool_call>` has been seen; the rest are cheap insurance. */
-export const TOOL_CALL_OPENERS = ['<tool_call>', '<tool_calls>', '<tool_code>'] as const;
+// Lowercase prefixes shared by the streaming guard and final parser. An incomplete
+// DeepSeek native call must never be treated as prose, even across token boundaries.
+export const TOOL_CALL_OPENERS = [
+  '<tool_call>', '<tool_calls>', '<tool_code>',
+  '<｜dsml｜', '</｜dsml｜', '<|dsml|', '</|dsml|',
+] as const;
 
-const OPENER_RE = /<tool_(?:calls?|code)>/i;
+const OPENER_RE = /<tool_(?:calls?|code)>|<\/?[｜|]dsml[｜|]/i;
 
 /** A parsed tool call from the model's output. */
 export interface ParsedToolCall {
@@ -46,6 +50,25 @@ function endOfJsonObject(text: string, from: number): number {
 }
 
 /**
+ * A Flash provider can return DSML instead of the requested JSON protocol. Accept only
+ * a complete, single web lookup with a string query in the observed arguments envelope.
+ * Never reinterpret arbitrary embedded JSON or dispatch other native calls.
+ */
+function parseNativeSearch(text: string): ParsedToolCall | null {
+  const match = /^<｜DSML｜\s*calls>\s*<｜DSML｜\s*invoke name="web_search">\s*<｜DSML｜\s*parameter name="arguments" string="false">([^]*?)<\/｜DSML｜\s*parameter>\s*<\/｜DSML｜\s*invoke>\s*<\/｜DSML｜\s*calls>\s*$/i.exec(text);
+  if (!match) return null;
+  try {
+    const query = JSON.parse(match[1])?.query;
+    if (typeof query === 'string' && query.trim()) {
+      return { name: 'web_search', arguments: { query: query.trim() } };
+    }
+  } catch {
+    // Invalid native JSON is still control text and must be suppressed.
+  }
+  return null;
+}
+
+/**
  * Finds the first tool-call opener. Returns null when there is none; otherwise its position and
  * the parsed call, or `call: null` when the opener isn't followed by a complete JSON object with
  * a string `name` (truncated or garbled). Either way the text from `start` on is not prose.
@@ -54,6 +77,9 @@ export function locateToolCall(text: string): ToolCallSpan | null {
   const m = OPENER_RE.exec(text);
   if (!m) return null;
   const start = m.index;
+  if (m[0].toLowerCase().includes('dsml')) {
+    return { start, call: parseNativeSearch(text.slice(start)) };
+  }
   const brace = text.indexOf('{', start + m[0].length);
   if (brace === -1 || text.slice(start + m[0].length, brace).trim() !== '') return { start, call: null };
   const end = endOfJsonObject(text, brace);
